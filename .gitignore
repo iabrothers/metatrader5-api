@@ -92,3 +92,17 @@ logs
 
 # Database
 *.sqlite3
+
+#carpetas
+config/.dbus/
+config/.config/
+config/.XDG/
+config/ssl/
+
+
+#archivos
+*.key
+*.crt
+*.pem
+*.env
+traefik-public-certificates/
