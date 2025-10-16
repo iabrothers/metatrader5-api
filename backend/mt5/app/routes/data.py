@@ -203,3 +203,65 @@ def fetch_data_range_endpoint():
     except Exception as e:
         logger.error(f"Error in fetch_data_range: {str(e)}")
         return jsonify({"error": "Internal server error"}), 500
+
+@data_bp.route('/history/<symbol>', methods=['GET'])
+@swag_from({
+    'tags': ['Data'],
+    'parameters': [
+        {
+            'name': 'symbol',
+            'in': 'path',
+            'type': 'string',
+            'required': True,
+            'description': 'Symbol name'
+        },
+        {
+            'name': 'timeframe',
+            'in': 'query',
+            'type': 'string',
+            'required': False,
+            'default': 'H1',
+            'description': 'Timeframe (M1, M5, M15, M30, H1, H4, D1, W1, MN1)'
+        },
+        {
+            'name': 'count',
+            'in': 'query',
+            'type': 'integer',
+            'required': False,
+            'default': 100,
+            'description': 'Number of candles (max 1000)'
+        }
+    ],
+    'responses': {
+        200: {
+            'description': 'Historical data retrieved successfully'
+        }
+    }
+})
+def get_history(symbol):
+    """Get Historical OHLCV Data (API Guide Compatible)"""
+    try:
+        timeframe = request.args.get('timeframe', 'H1')
+        count = min(int(request.args.get('count', 100)), 1000)
+        
+        mt5_timeframe = get_timeframe(timeframe)
+        rates = mt5.copy_rates_from_pos(symbol, mt5_timeframe, 0, count)
+        
+        if rates is None:
+            return jsonify({"error": "Failed to get rates data"}), 404
+        
+        df = pd.DataFrame(rates)
+        df['time'] = pd.to_datetime(df['time'], unit='s')
+        
+        return jsonify({
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "count": len(df),
+            "history": df.to_dict(orient='records')
+        })
+    
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        logger.error(f"Error in get_history: {str(e)}")
+        return jsonify({"error": "Internal server error"}), 500

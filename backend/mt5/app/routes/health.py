@@ -30,7 +30,8 @@ def health_check():
       200:
         description: Health check successful
     """
-    initialized = mt5.initialize() if mt5 is not None else False
+    # Check if already initialized, don't re-initialize
+    initialized = mt5.terminal_info() is not None if mt5 is not None else False
     return jsonify({
         "status": "healthy",
         "mt5_connected": mt5 is not None,

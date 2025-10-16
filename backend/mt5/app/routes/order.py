@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, request
 import MetaTrader5 as mt5
 import logging
+from datetime import datetime
 from flasgger import swag_from
 
 order_bp = Blueprint('order', __name__)
@@ -125,4 +126,82 @@ def send_market_order_endpoint():
     
     except Exception as e:
         logger.error(f"Error in send_market_order: {str(e)}")
+        return jsonify({"error": "Internal server error"}), 500
+
+@order_bp.route('/orders', methods=['GET'])
+@swag_from({
+    'tags': ['Order'],
+    'responses': {
+        200: {
+            'description': 'Orders retrieved successfully.',
+            'schema': {
+                'type': 'object',
+                'properties': {
+                    'orders': {
+                        'type': 'array',
+                        'items': {
+                            'type': 'object',
+                            'properties': {
+                                'ticket': {'type': 'integer'},
+                                'time_setup': {'type': 'string', 'format': 'date-time'},
+                                'type': {'type': 'integer'},
+                                'state': {'type': 'integer'},
+                                'time_expiration': {'type': 'string', 'format': 'date-time'},
+                                'magic': {'type': 'integer'},
+                                'position_id': {'type': 'integer'},
+                                'position_by_id': {'type': 'integer'},
+                                'reason': {'type': 'integer'},
+                                'volume_initial': {'type': 'number'},
+                                'volume_current': {'type': 'number'},
+                                'price_open': {'type': 'number'},
+                                'sl': {'type': 'number'},
+                                'tp': {'type': 'number'},
+                                'price_current': {'type': 'number'},
+                                'price_stoplimit': {'type': 'number'},
+                                'symbol': {'type': 'string'},
+                                'comment': {'type': 'string'},
+                                'external_id': {'type': 'string'}
+                            }
+                        }
+                    },
+                    'count': {'type': 'integer'}
+                }
+            }
+        },
+        500: {
+            'description': 'Internal server error.'
+        }
+    }
+})
+def get_orders_endpoint():
+    """
+    Get Pending Orders
+    ---
+    description: Retrieve all pending orders from the trading account.
+    """
+    try:
+        # Get pending orders
+        orders = mt5.orders_get()
+        
+        if orders is None:
+            return jsonify({"orders": [], "count": 0}), 200
+        
+        # Convert to list of dictionaries
+        orders_list = []
+        for order in orders:
+            order_dict = order._asdict()
+            # Convert timestamps to readable format
+            if order_dict['time_setup'] > 0:
+                order_dict['time_setup'] = datetime.fromtimestamp(order_dict['time_setup']).isoformat()
+            if order_dict['time_expiration'] > 0:
+                order_dict['time_expiration'] = datetime.fromtimestamp(order_dict['time_expiration']).isoformat()
+            orders_list.append(order_dict)
+        
+        return jsonify({
+            "orders": orders_list,
+            "count": len(orders_list)
+        })
+    
+    except Exception as e:
+        logger.error(f"Error in get_orders: {str(e)}")
         return jsonify({"error": "Internal server error"}), 500

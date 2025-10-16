@@ -99,3 +99,69 @@ def get_symbol_info(symbol):
     
     symbol_info_dict = symbol_info._asdict()
     return jsonify(symbol_info_dict)
+
+@symbol_bp.route('/symbols', methods=['GET'])
+@swag_from({
+    'tags': ['Symbol'],
+    'responses': {
+        200: {
+            'description': 'List of available symbols',
+            'schema': {
+                'type': 'object',
+                'properties': {
+                    'symbols': {'type': 'array'},
+                    'count': {'type': 'integer'}
+                }
+            }
+        }
+    }
+})
+def get_all_symbols():
+    """Get All Available Symbols"""
+    symbols = mt5.symbols_get()
+    if symbols is None:
+        return jsonify({"error": "Failed to get symbols"}), 404
+    
+    symbol_list = [{"name": s.name, "description": s.description} for s in symbols]
+    return jsonify({"symbols": symbol_list, "count": len(symbol_list)})
+
+@symbol_bp.route('/timeframes', methods=['GET'])
+@swag_from({
+    'tags': ['Symbol'],
+    'responses': {
+        200: {
+            'description': 'List of available timeframes'
+        }
+    }
+})
+def get_timeframes():
+    """Get All Available Timeframes"""
+    timeframes = [
+        {"code": "M1", "name": "1 Minute", "minutes": 1},
+        {"code": "M5", "name": "5 Minutes", "minutes": 5},
+        {"code": "M15", "name": "15 Minutes", "minutes": 15},
+        {"code": "M30", "name": "30 Minutes", "minutes": 30},
+        {"code": "H1", "name": "1 Hour", "minutes": 60},
+        {"code": "H4", "name": "4 Hours", "minutes": 240},
+        {"code": "D1", "name": "1 Day", "minutes": 1440},
+        {"code": "W1", "name": "1 Week", "minutes": 10080},
+        {"code": "MN1", "name": "1 Month", "minutes": 43200}
+    ]
+    return jsonify({"timeframes": timeframes, "count": len(timeframes)})
+
+@symbol_bp.route('/account', methods=['GET'])
+@swag_from({
+    'tags': ['Account'],
+    'responses': {
+        200: {
+            'description': 'Account information retrieved successfully'
+        }
+    }
+})
+def get_account_info():
+    """Get Account Information"""
+    account_info = mt5.account_info()
+    if account_info is None:
+        return jsonify({"error": "Failed to get account info"}), 404
+    
+    return jsonify({"account": account_info._asdict()})

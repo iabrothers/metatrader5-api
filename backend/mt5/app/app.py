@@ -36,6 +36,14 @@ app.register_blueprint(error_bp)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1)
 
 if __name__ == '__main__':
-    if not mt5.initialize():
-        logger.error("Failed to initialize MT5.")
-    app.run(host='0.0.0.0', port=int(os.environ.get('MT5_API_PORT')))
+    # MT5 Credentials from environment variables or defaults
+    MT5_LOGIN = int(os.environ.get('MT5_LOGIN', 31964908))
+    MT5_PASSWORD = os.environ.get('MT5_PASSWORD', 'Ac3er0.S21*%')
+    MT5_SERVER = os.environ.get('MT5_SERVER', 'Deriv-Demo')
+    
+    if not mt5.initialize(login=MT5_LOGIN, password=MT5_PASSWORD, server=MT5_SERVER):
+        logger.error(f"Failed to initialize MT5: {mt5.last_error()}")
+    else:
+        logger.info(f"MT5 initialized successfully with account {MT5_LOGIN}")
+    
+    app.run(host='0.0.0.0', port=int(os.environ.get('MT5_API_PORT', 5001)))
