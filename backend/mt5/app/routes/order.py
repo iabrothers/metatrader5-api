@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
                     'deviation': {'type': 'integer', 'default': 20},
                     'magic': {'type': 'integer', 'default': 0},
                     'comment': {'type': 'string', 'default': ''},
-                    'type_filling': {'type': 'string', 'enum': ['ORDER_FILLING_IOC', 'ORDER_FILLING_FOK', 'ORDER_FILLING_RETURN']},
+                    'type_filling': {'type': 'integer', 'description': 'Filling mode (1=IOC, 2=FOK, 3=RETURN). If not provided, system tries without filling mode first, then auto-retries with fallback modes', 'enum': [1, 2, 3]},
                     'sl': {'type': 'number'},
                     'tp': {'type': 'number'}
                 },
@@ -76,23 +76,52 @@ def send_market_order_endpoint():
         if not all(field in data for field in required_fields):
             return jsonify({"error": "Missing required fields"}), 400
 
-        # Prepare the order request
-        request_data = {
-            "action": mt5.TRADE_ACTION_DEAL,
-            "symbol": data['symbol'],
-            "volume": float(data['volume']),
-            "type": data['type'],
-            "deviation": data.get('deviation', 20),
-            "magic": data.get('magic', 0),
-            "comment": data.get('comment', ''),
-            "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": data.get('type_filling', mt5.ORDER_FILLING_IOC),
-        }
-
+        # Get symbol info to determine supported filling mode
+        symbol_info = mt5.symbol_info(data['symbol'])
+        if symbol_info is None:
+            return jsonify({"error": "Failed to get symbol info"}), 400
+        
         # Get current price
         tick = mt5.symbol_info_tick(data['symbol'])
         if tick is None:
             return jsonify({"error": "Failed to get symbol price"}), 400
+
+        # Determine the appropriate filling mode
+        # If user provided type_filling, use it; otherwise try Deriv-compatible approach
+        if 'type_filling' in data:
+            type_filling = data['type_filling']
+            logger.info(f"Using user-provided filling mode: {type_filling}")
+            
+            # Prepare the order request with user-specified filling mode
+            request_data = {
+                "action": mt5.TRADE_ACTION_DEAL,
+                "symbol": data['symbol'],
+                "volume": float(data['volume']),
+                "type": data['type'],
+                "deviation": data.get('deviation', 20),
+                "magic": data.get('magic', 0),
+                "comment": data.get('comment', ''),
+                "type_time": mt5.ORDER_TIME_GTC,
+                "type_filling": type_filling,
+            }
+        else:
+            # Deriv compatibility: Try without type_filling first, then fallback modes
+            symbol_filling_mode = symbol_info.filling_mode
+            logger.info(f"Symbol's detected filling mode: {symbol_filling_mode}")
+            
+            # First attempt: Let MT5 decide (no type_filling parameter)
+            logger.info("Deriv compatibility: Attempting order without type_filling parameter")
+            request_data = {
+                "action": mt5.TRADE_ACTION_DEAL,
+                "symbol": data['symbol'],
+                "volume": float(data['volume']),
+                "type": data['type'],
+                "deviation": data.get('deviation', 20),
+                "magic": data.get('magic', 0),
+                "comment": data.get('comment', ''),
+                "type_time": mt5.ORDER_TIME_GTC,
+                # No type_filling - let MT5 decide
+            }
 
         # Set price based on order type
         if data['type'] == mt5.ORDER_TYPE_BUY:
@@ -110,6 +139,34 @@ def send_market_order_endpoint():
 
         # Send order
         result = mt5.order_send(request_data)
+        
+        # If order failed and we didn't specify type_filling, try fallback modes
+        if result.retcode != mt5.TRADE_RETCODE_DONE and 'type_filling' not in data:
+            logger.warning(f"Order failed without type_filling, retcode: {result.retcode}")
+            
+            # Try fallback filling modes for Deriv compatibility
+            fallback_modes = [
+                (mt5.ORDER_FILLING_RETURN, "RETURN"),
+                (mt5.ORDER_FILLING_FOK, "FOK"),
+                (mt5.ORDER_FILLING_IOC, "IOC")
+            ]
+            
+            for mode_value, mode_name in fallback_modes:
+                logger.info(f"Trying fallback mode: {mode_name} ({mode_value})")
+                
+                # Create new request with fallback mode
+                fallback_request = request_data.copy()
+                fallback_request["type_filling"] = mode_value
+                
+                # Send order with fallback mode
+                result = mt5.order_send(fallback_request)
+                if result.retcode == mt5.TRADE_RETCODE_DONE:
+                    logger.info(f"Order succeeded with {mode_name} mode")
+                    break
+                else:
+                    logger.warning(f"Order failed with {mode_name} mode, retcode: {result.retcode}")
+        
+        # Check final result
         if result.retcode != mt5.TRADE_RETCODE_DONE:
             error_code, error_str = mt5.last_error()
             

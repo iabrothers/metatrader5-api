@@ -219,17 +219,104 @@ def modify_sl_tp_endpoint():
         sl = data.get('sl')
         tp = data.get('tp')
         
+        # Validar que al menos uno de SL o TP esté presente
+        if sl is None and tp is None:
+            return jsonify({"error": "At least one of 'sl' or 'tp' must be provided"}), 400
+        
+        # Obtener información de la posición para validaciones
+        positions = mt5.positions_get()
+        if positions is None:
+            return jsonify({"error": "Failed to get positions"}), 400
+        
+        position_info = None
+        for pos in positions:
+            if pos.ticket == position:
+                position_info = pos
+                break
+        
+        if position_info is None:
+            return jsonify({"error": f"Position {position} not found"}), 400
+        
+        # Obtener información del símbolo para validaciones
+        symbol_info = mt5.symbol_info(position_info.symbol)
+        if symbol_info is None:
+            return jsonify({"error": f"Failed to get symbol info for {position_info.symbol}"}), 400
+        
+        # Obtener precio actual
+        tick = mt5.symbol_info_tick(position_info.symbol)
+        if tick is None:
+            return jsonify({"error": f"Failed to get current price for {position_info.symbol}"}), 400
+        
+        # Preparar request_data
         request_data = {
             "action": mt5.TRADE_ACTION_SLTP,
             "position": position,
-            "sl": sl,
-            "tp": tp
         }
+        
+        # Obtener parámetros comunes
+        digits = symbol_info.digits
+        point = symbol_info.point
+        stops_level = symbol_info.trade_stops_level
+        min_distance = stops_level * point
+        
+        # Manejar SL
+        if sl is not None:
+            if sl == 0.0:
+                # Para eliminar SL, usar 0.0
+                request_data["sl"] = 0.0
+            else:
+                # Validar distancia mínima para SL
+                if position_info.type == 0:  # BUY
+                    # Para BUY, SL debe estar por debajo del precio actual
+                    if sl >= tick.bid:
+                        return jsonify({"error": f"SL for BUY position must be below current price. Current bid: {tick.bid}, SL: {sl}"}), 400
+                    if tick.bid - sl < min_distance:
+                        return jsonify({"error": f"SL too close to current price. Minimum distance: {min_distance}, Current distance: {tick.bid - sl}"}), 400
+                else:  # SELL
+                    # Para SELL, SL debe estar por encima del precio actual
+                    if sl <= tick.ask:
+                        return jsonify({"error": f"SL for SELL position must be above current price. Current ask: {tick.ask}, SL: {sl}"}), 400
+                    if sl - tick.ask < min_distance:
+                        return jsonify({"error": f"SL too close to current price. Minimum distance: {min_distance}, Current distance: {sl - tick.ask}"}), 400
+                
+                # Redondear a los dígitos correctos
+                request_data["sl"] = round(sl, digits)
+        
+        # Manejar TP
+        if tp is not None:
+            if tp == 0.0:
+                # Para eliminar TP, usar 0.0
+                request_data["tp"] = 0.0
+            else:
+                # Validar distancia mínima para TP
+                if position_info.type == 0:  # BUY
+                    # Para BUY, TP debe estar por encima del precio actual
+                    if tp <= tick.ask:
+                        return jsonify({"error": f"TP for BUY position must be above current price. Current ask: {tick.ask}, TP: {tp}"}), 400
+                    if tp - tick.ask < min_distance:
+                        return jsonify({"error": f"TP too close to current price. Minimum distance: {min_distance}, Current distance: {tp - tick.ask}"}), 400
+                else:  # SELL
+                    # Para SELL, TP debe estar por debajo del precio actual
+                    if tp >= tick.bid:
+                        return jsonify({"error": f"TP for SELL position must be below current price. Current bid: {tick.bid}, TP: {tp}"}), 400
+                    if tick.bid - tp < min_distance:
+                        return jsonify({"error": f"TP too close to current price. Minimum distance: {min_distance}, Current distance: {tick.bid - tp}"}), 400
+                
+                # Redondear a los dígitos correctos
+                request_data["tp"] = round(tp, digits)
+        
+        # IMPORTANTE: Solo agregar SL/TP al request si fueron especificados
+        # No agregar campos None o usar valores actuales automáticamente
+        
+        logger.info(f"Sending modify SL/TP request: {request_data}")
         
         result = mt5.order_send(request_data)
         if result.retcode != mt5.TRADE_RETCODE_DONE:
-            return jsonify({"error": f"Failed to modify SL/TP: {result.comment}"}), 400
+            error_msg = f"Failed to modify SL/TP: {result.comment}"
+            logger.error(f"MT5 Error - Retcode: {result.retcode}, Comment: {result.comment}")
+            return jsonify({"error": error_msg}), 400
         
+        logger.info(f"SL/TP modified successfully for position {position}")
         return jsonify({"message": "SL/TP modified successfully", "result": result._asdict()})
     
     except Exception as e:

@@ -88,10 +88,10 @@ class ModifySLTPView(views.APIView):
         take_profit = data.get('take_profit')
 
         modify_response = modify_sl_tp(
-            id=id,
-            ticket=ticket,
-            stop_loss=stop_loss,
-            take_profit=take_profit
+            id,
+            ticket,
+            stop_loss,
+            take_profit
         )
 
         if not modify_response:

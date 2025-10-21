@@ -31,7 +31,7 @@ def send_market_order(symbol: str, volume: float, order_type: str, sl: float, tp
         request = {
             "symbol": symbol,
             "volume": float(volume),
-            "order_type": order_type_str,
+            "type": order_type_str,
             "sl": float(sl),
             "deviation": int(deviation),
             "magic": int(magic),
@@ -44,19 +44,18 @@ def send_market_order(symbol: str, volume: float, order_type: str, sl: float, tp
 
         logger.info(f"Sending market order: {request}")
 
-        url = f"{BASE_URL}/send_market_order"
+        url = f"{BASE_URL}/order"
         response = requests.post(url, json=request, timeout=10)
         response.raise_for_status()
 
         response_data = response.json()
         
-        if not response_data.get('success'):
+        if 'error' in response_data:
             error_msg = response_data.get('error', 'Unknown error')
-            details = response_data.get('details', '')
-            print(f"Order failed: {error_msg} {details}")
+            print(f"Order failed: {error_msg}")
             return None
             
-        order = response_data['order_result']
+        order = response_data.get('result')
 
         return order
         
@@ -72,17 +71,15 @@ def send_market_order(symbol: str, volume: float, order_type: str, sl: float, tp
         error_msg = f"Exception sending market order for {symbol}: {str(e)}\n{traceback.format_exc()}"
         logger.error(error_msg)
     
-def modify_sl_tp(position, sl: float, tp: float = None) -> Dict:
+def modify_sl_tp(id, ticket, stop_loss, take_profit) -> Dict:
     try:
         request = {
-            "ticket": position.ticket,
-            "symbol": position.symbol,
-            'type': position.type,
-            "sl": float(sl),
+            "position": int(ticket),
+            "sl": float(stop_loss),
         }
 
-        if tp is not None:
-            request['tp'] = float(tp)
+        if take_profit is not None:
+            request['tp'] = float(take_profit)
 
         logger.info(f"Sending modify SL/TP request: {request}")
 
@@ -92,10 +89,9 @@ def modify_sl_tp(position, sl: float, tp: float = None) -> Dict:
 
         response_data = response.json()
 
-        if not response_data.get('success'):
+        if 'error' in response_data:
             error_msg = response_data.get('error', 'Unknown error')
-            details = response_data.get('details', '')
-            logger.error(f"Modify SL/TP failed: {error_msg} {details}")
+            logger.error(f"Modify SL/TP failed: {error_msg}")
             return None
 
         result = response_data.get('result')
@@ -107,14 +103,14 @@ def modify_sl_tp(position, sl: float, tp: float = None) -> Dict:
             return None
 
     except requests.exceptions.HTTPError as e:
-        error_msg = f"HTTP error sending modify SL/TP for {position.ticket}: {e.response.text}"
+        error_msg = f"HTTP error sending modify SL/TP for {ticket}: {e.response.text}"
         logger.error(error_msg)
        
     except requests.exceptions.Timeout:
-        error_msg = f"Timeout sending modify SL/TP for {position.ticket}"
+        error_msg = f"Timeout sending modify SL/TP for {ticket}"
         logger.error(error_msg)
         return None
     
     except Exception as e:
-        error_msg = f"Exception sending modify SL/TP for {position.ticket}: {str(e)}\n{traceback.format_exc()}"
+        error_msg = f"Exception sending modify SL/TP for {ticket}: {str(e)}\n{traceback.format_exc()}"
         logger.error(error_msg)
